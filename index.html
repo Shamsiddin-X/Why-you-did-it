@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; img-src data:">
+<title>Who you did it · Agent receipts</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff0ea;color:#182a23;font:16px system-ui,sans-serif}main{max-width:1080px;margin:auto;padding:28px 5% 64px}header,section,.line,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}header{border-bottom:1px solid #bdc5b9;padding-bottom:24px}b{font-size:21px;letter-spacing:-.9px}b i{background:#183d32;color:#c6f269;padding:5px 9px;border-radius:6px;margin-right:8px;font: bold 19px monospace}
+small,label,button,.mono,summary,footer{font:13px ui-monospace,monospace}small,footer{color:#516259}label,button{cursor:pointer;padding:12px 16px;border:1px solid #b6bfb4;border-radius:7px;background:transparent;color:inherit}label{background:#143d30;color:white;border-color:#143d30}label:hover,button:hover{box-shadow:0 0 0 3px #b6d692}h1{font-size:clamp(34px,5vw,58px);line-height:1;letter-spacing:-.055em;margin:40px 0 14px}p{color:#52655c;line-height:1.55;margin:8px 0 22px}section{margin:24px 0}.actions{display:flex;gap:10px;flex-wrap:wrap}.grid{display:grid;grid-template-columns:1.32fr 1fr;gap:20px;align-items:start}article{padding:26px;background:#fffef9;border-radius:12px;min-width:0}article.dark{background:#153b31;color:white}.dark small{color:#d4e5da}strong{display:block;font-size:clamp(34px,5vw,54px);letter-spacing:-.05em;margin:12px 0 20px;font-variant-numeric:tabular-nums}.bar{display:flex;height:16px;overflow:hidden;border-radius:4px;margin-bottom:22px}.dot{display:inline-block;width:10px;height:10px;margin-right:8px;border-radius:2px}.line{margin:14px 0;font-size:14px}.num{font: bold 15px monospace}h2{font-size:21px;letter-spacing:-.6px;margin:0 0 18px}.ticket{border-bottom:2px dashed #aeb6ac;padding-bottom:12px;margin-bottom:18px}details{border-top:1px solid #d6ded5;padding:14px 0}summary{cursor:pointer;overflow-wrap:anywhere}details p,article p{font-size:14px;margin:12px 0 0}footer{margin-top:25px;line-height:1.6}#badge{background:#d9f3a3;padding:7px 12px;border-radius:5px}#status{overflow-wrap:anywhere}#sessions{margin-top:18px}body.drag{outline:5px dashed #549c71;outline-offset:-6px}button:disabled{opacity:.5}input{width:1px;position:absolute;opacity:0}input:focus+label{outline:3px solid #5a986f}@media(max-width:720px){.grid{grid-template-columns:1fr}article{padding:20px}header small{display:none}}
+</style>
+<main>
+<header><b><i>W/</i> Who you did it</b><small>LOCAL ONLY &nbsp; / &nbsp; v0.1.0</small></header>
+<h1>Where did the tokens go?</h1>
+<p>Drop Codex CLI or Claude Code JSONL logs here. Files stay on this device.</p>
+<section><div class="actions"><input id="file" type="file" multiple accept=".jsonl,.ndjson"><label for="file">+ Open logs</label><button id="demo">Try sample</button></div><button id="save">↓ Save receipt</button></section>
+<section aria-live="polite"><span id="badge" class="mono"></span><small id="status"></small></section>
+<div class="grid"><div><article class="dark"><small>RECORDED TOKENS</small><strong id="total"></strong><div class="bar" id="bar"></div><div id="parts"></div></article>
+<article id="sessions"><h2>Per log</h2><div id="logs"></div></article></div>
+<article><h2 class="ticket">Tool activity</h2><div id="tools"></div><p id="note"></p><h2 style="margin-top:28px">Review signals</h2><div id="signals"></div></article></div>
+<footer>One file per session. Repeated actions may be intentional. Token counts do not measure money spent or quota remaining. Saved receipts omit filenames, commands and prompts.</footer>
+</main>
+<script id="engine">
+function analyze(raw) {
+  const r={source:'Unknown',input:0,cached:0,write:0,output:0,records:0,invalid:0,errors:0,repeats:0,tools:{read:0,edit:0,test:0,shell:0,other:0}};
+  const seen=new Map(),calls=new Set(),checks=new Set(),failed=new Set();
+  let last=0, hasCodex=false, hasClaude=false;
+  const num=v=>Number.isSafeInteger(v)&&v>=0?v:0;
+  function action(name,args,id){
+    if(id && calls.has(id))return;
+    if(id)calls.add(id);
+    if(typeof args==='string'){try{args=JSON.parse(args)}catch{args={}}}
+    let cmd=typeof args?.command==='string'?args.command.trim():'';
+    let kind='other';
+    if(/^(Read|read_file|Glob|Grep|ListFiles)$/i.test(name))kind='read';
+    else if(/^(Edit|Write|MultiEdit|apply_patch|write_file|NotebookEdit)$/i.test(name))kind='edit';
+    else if(/^(Bash|shell|shell_command|exec_command)$/i.test(name)){
+      if(/^(npm (run )?test|pytest|python3? -m pytest|cargo test|go test|node --test|vitest)\b/.test(cmd))kind='test';
+      else if(/^(cat|head|tail|rg|grep|ls|git (status|diff|show))\b/.test(cmd)&&!/[;&|>]/.test(cmd))kind='read';
+      else kind='shell';
+    }
+    r.tools[kind]++;
+    if(kind==='read'){
+      const key=JSON.stringify([name,args]);
+      if(checks.has(key))r.repeats++;
+      checks.add(key);
+    } else if(kind==='edit'||kind==='shell')checks.clear();
+  }
+  function failure(id){if(!id||!failed.has(id))r.errors++;if(id)failed.add(id)}
+  for(const line of raw.split(/\r?\n/)){
+    if(!line.trim())continue;
+    let e;try{e=JSON.parse(line)}catch{r.invalid++;continue}
+    if(!e||typeof e!=='object'){r.invalid++;continue}
+    const p=e.payload||{},m=e.message||{};
+    if(e.type==='session_meta'||e.type==='response_item'||e.type==='event_msg')hasCodex=true;
+    if(e.type==='event_msg'&&p.type==='token_count'&&p.info?.total_token_usage){
+      const t=p.info.total_token_usage;
+      const total=num(t.input_tokens)+num(t.output_tokens);
+      if(total<=last)continue;
+      last=total;r.cached=Math.min(num(t.cached_input_tokens),num(t.input_tokens));
+      r.input=num(t.input_tokens)-r.cached;r.output=num(t.output_tokens);r.records++;
+    }
+    if(e.type==='response_item'){
+      if(['function_call','custom_tool_call'].includes(p.type))action(p.name,p.arguments||p.input,p.call_id);
+      if(/^(function_call_output|custom_tool_call_output)$/.test(p.type)&&typeof p.output==='string'&&/(?:Process exited with code |Exit code: )-?[1-9]\d*\b/.test(p.output.slice(0,400)))failure(p.call_id);
+    }
+    if(e.type==='assistant'||e.type==='user'){
+      if(m.role||m.usage)hasClaude=true;
+      if(e.type==='assistant'&&m.usage){
+        const u=m.usage;
+        seen.set(m.id||e.uuid||Symbol(),[num(u.input_tokens),num(u.cache_read_input_tokens),num(u.cache_creation_input_tokens),num(u.output_tokens)]);
+      }
+      if(Array.isArray(m.content))for(const c of m.content){
+        if(c?.type==='tool_use')action(c.name,c.input,c.id);
+        if(c?.type==='tool_result'&&c.is_error===true)failure(c.tool_use_id);
+      }
+    }
+  }
+  for(const [i,c,w,o] of seen.values()){r.input+=i;r.cached+=c;r.write+=w;r.output+=o;r.records++}
+  r.source=hasCodex?(hasClaude?'Mixed':'Codex'):hasClaude?'Claude Code':'Unknown';
+  r.total=r.input+r.cached+r.write+r.output;
+  return r;
+}
+</script>
+<script>
+const $=id=>document.getElementById(id),fmt=n=>n.toLocaleString('en-US');
+const parts=[['input','Fresh input','#c2f574'],['cached','Cache reads','#78d3c6'],['write','Cache writes','#ffc775'],['output','Output','#dfb2f7']];
+const tools={read:'Read / search',edit:'Edit / write',test:'Test commands',shell:'Other shell',other:'Other tools'};
+let receipt,version=0;
+function line(parent,label,value,color){
+  const row=document.createElement('div'),l=document.createElement('span'),v=document.createElement('span');
+  row.className='line';v.className='num';
+  if(color){const dot=document.createElement('i');dot.className='dot';dot.style.background=color;l.append(dot)}
+  l.append(label);v.textContent=value;row.append(l,v);$(parent).append(row)
+}
+function show(rows,sample=false){
+  const sum=k=>rows.reduce((a,b)=>a+b[k],0),total=sum('total');
+  receipt={sample,logs:rows,total};
+  for(const id of ['parts','bar','logs','tools','signals'])$(id).replaceChildren();
+  $('badge').textContent=sample?'SAMPLE DATA':'LOCAL REPORT';
+  $('status').textContent=rows.length+' logs · '+sum('invalid')+' malformed lines · '+rows.filter(x=>!x.records).length+' logs without usage';
+  $('total').textContent=sum('records')?fmt(total):'Unavailable';
+  for(const [k,title,color] of parts){
+    const n=sum(k),segment=document.createElement('div');
+    segment.style.width=(total?n/total*100:0)+'%';segment.style.background=color;$('bar').append(segment);
+    line('parts',title,sum('records')?fmt(n):'—',color)
+  }
+  rows.forEach((r,i)=>{
+    const el=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('p');
+    s.textContent='#'+(i+1)+' · '+r.source+' / '+(r.records?fmt(r.total)+' tokens':'usage unavailable');
+    p.textContent=Object.entries(tools).map(([k,t])=>t+' '+r.tools[k]).join(' · ')+' · Errors '+r.errors+' · Repeats '+r.repeats;
+    el.append(s,p);$('logs').append(el)
+  });
+  for(const [k,title] of Object.entries(tools))line('tools',title,fmt(rows.reduce((a,b)=>a+b.tools[k],0)));
+  $('note').textContent='Tool counts are separate from token totals. Logs rarely show the exact tokens used by each command.';
+  line('signals','Repeated read requests',fmt(sum('repeats')));
+  line('signals','Reported tool errors',fmt(sum('errors')));
+  const p=document.createElement('p');p.textContent='Repeated reads match the same tool and arguments before a detected write or other shell command. A retry can be useful.';$('signals').append(p);
+}
+function demo(){
+  version++;
+  const codex=(type,payload)=>JSON.stringify({type,payload});
+  const call=command=>codex('response_item',{type:'function_call',name:'exec_command',arguments:JSON.stringify({command})});
+  const c=[call('cat race.ts'),call('cat race.ts'),call('npm test'),codex('response_item',{type:'function_call_output',output:'Process exited with code 1'}),codex('response_item',{type:'custom_tool_call',name:'apply_patch'}),call('npm test'),codex('event_msg',{type:'token_count',info:{total_token_usage:{input_tokens:18620,cached_input_tokens:9280,output_tokens:2410}}})];
+  const a={type:'assistant',message:{id:'example',usage:{input_tokens:3200,cache_read_input_tokens:11200,cache_creation_input_tokens:1500,output_tokens:2050},content:['Read','Edit','Read','Bash'].map(name=>({type:'tool_use',name,input:{command:'git status'}}))}};
+  show([analyze(c.join('\n')),analyze(JSON.stringify(a))],true)
+}
+async function openLogs(files){
+  if(!files.length)return;
+  const id=++version,rows=[];
+  $('save').disabled=true;$('status').textContent='Reading local files…';
+  try{
+    for(const f of files){
+      if(f.size>64*1024*1024)throw Error('File exceeds 64 MiB.');
+      rows.push(analyze(await f.text()));
+      if(id!==version)return;
+    }
+    show(rows)
+  }catch(e){if(id===version)$('status').textContent='Previous report retained. '+e.message}
+  finally{if(id===version)$('save').disabled=false}
+}
+$('file').onchange=e=>{openLogs([...e.target.files]);e.target.value=''};
+$('demo').onclick=()=>{demo();$('save').disabled=false};
+document.ondragover=e=>{e.preventDefault();document.body.classList.add('drag')};
+document.ondragleave=()=>document.body.classList.remove('drag');
+document.ondrop=e=>{e.preventDefault();document.body.classList.remove('drag');openLogs([...e.dataTransfer.files])};
+$('save').onclick=()=>{
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(receipt,null,2)],{type:'application/json'}));
+ a.download='agent-receipt.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+};
+demo()
+</script>
+</html>

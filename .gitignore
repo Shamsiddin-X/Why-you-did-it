@@ -1,0 +1,4 @@
+*.jsonl
+*.ndjson
+agent-receipt*.json
+.env*
