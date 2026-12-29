@@ -1,4 +1,4 @@
-# Who you did it
+# Why You Did It
 
 A local token receipt for Codex CLI and Claude Code. Compare sessions, inspect cache usage and spot repeated reads or failed tool calls. Runs from one HTML file with no installation, API key or server.
 
@@ -23,3 +23,12 @@ A receipt measures recorded token volume and activity. It cannot determine subsc
 ## Development
 
 Run `node --test test.mjs` with Node.js 22+ for the parser and simulated UI checks. Use synthetic fixtures when reporting bugs. The app itself only needs a browser.
+
+
+## Itemized Codex receipts
+
+In a trusted checkout with Node.js 22+, invoke `$receipt` in local Codex. The project skill runs `node receipt.mjs` and looks for exactly one rollout matching CODEX_THREAD_ID under CODEX_HOME/sessions (default ~/.codex/sessions). Alternatively run `node receipt.mjs "path/to/rollout.jsonl"`. The CLI prints a summary and writes a standalone HTML snapshot to a private temporary directory. Remove the snapshot when finished.
+
+Each Codex user_message starts an item. Increases in cumulative usage are attributed to the active item. Late snapshots, interrupted turns, subagents and incomplete logs can affect attribution. Prior usage is listed separately. A reset falls back to the aggregate high-water mark. Claude logs remain aggregate. Labels are generic categories from keyword matches. Rename items before saving a PNG or printing the selected page (18 items per page). Review custom labels before sharing. JSON keeps the generic labels.
+
+API USD estimates use [OpenAI Standard short-context text rates](https://developers.openai.com/api/docs/pricing/) as of 2026-12-30. Fresh input, cache reads and output are priced separately per million tokens. Only recognized model IDs are priced automatically. Long context, special tiers, tools, cache writes and subscription billing are outside this estimate. Choose a model or manual rates to simulate a different price. Missing usage or pricing displays a dash and suppresses the corresponding total. Cache writes prevent a price estimate.

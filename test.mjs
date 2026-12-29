@@ -36,3 +36,21 @@ test('UI sample, local upload and anonymized receipt',async()=>{
   assert.equal(app.report().sample,false);
   assert(!JSON.stringify(app.report()).includes('secret'));
 });
+
+
+const items=Function(html.split('<script id="engine">')[1].split('</script>')[0]+';return items')();
+const model={type:'turn_context',payload:{model:'gpt-6.3-astra'}};
+const task={type:'event_msg',payload:{type:'user_message',message:'Fix private secret'}};
+test('Price deltas, repeated snapshots and private labels',()=>{
+  const row=log(model,task,usage(10),usage(10),task,usage(25));
+  const bill=items([row]);
+  assert.deepEqual(bill.map(t=>t.tokens),[12,15]);
+  assert.deepEqual(bill.map(t=>t.usd),[122/1e6,120/1e6]);
+  assert(!JSON.stringify(row).includes('secret'));
+});
+test('Missing model, missing usage, override and resets',()=>{
+  assert.equal(items([log(task,usage(10))])[0].usd,null);
+  assert.equal(items([log(task,usage(10))],[1,2,3])[0].usd,21/1e6);
+  assert.equal(items([log(model,task)])[0].tokens,null);
+  assert.equal(items([log(model,task,usage(25),usage(10))])[0].usd,null);
+});
