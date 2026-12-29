@@ -1,4 +1,10 @@
 *.jsonl
 *.ndjson
-agent-receipt*.json
+*.db*
+*.sqlite*
 .env*
+node_modules/
+*receipt*.json
+*receipt*.html
+receipt*.png
+*.log

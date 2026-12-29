@@ -1,0 +1,14 @@
+{
+  "name": "why-you-did-it",
+  "version": "1.0.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "description": "Offline receipts for AI coding sessions",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "test": "node --test test.mjs",
+    "start": "node cli.cjs"
+  }
+}

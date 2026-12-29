@@ -16,7 +16,7 @@ function main(){
   if(!path||!path.endsWith('.jsonl'))throw Error();
   const stat=statSync(path);
   if(!stat.isFile()||stat.size>64*1024*1024)throw Error();
-  const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+  const html=readFileSync(new URL('./receipt.html',import.meta.url),'utf8');
   // Evaluate only the bundled parser. Session data is always passed as a string.
   const engine=html.split('<script id="engine">')[1].split('</script>')[0];
   const {analyze,items}=Function(engine+';return {analyze,items}')();
