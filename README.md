@@ -1,25 +1,59 @@
-# Who you did it
+# Why you did it
 
-A local token receipt for Codex CLI and Claude Code. Compare sessions, inspect cache usage and spot repeated reads or failed tool calls. Runs from one HTML file with no installation, API key or server.
+**Where did the tokens go?** Compare Codex CLI, Claude Code and OpenCode sessions in one local dashboard. Find your largest turns, inspect cache usage and save a receipt you can share without sharing the conversation.
 
-## Try it
+[Try the sample](https://shamsiddin-x.github.io/Why-you-did-it/) · [Download ZIP](https://github.com/Shamsiddin-X/Why-you-did-it/archive/refs/heads/main.zip) · [Русский](README.ru.md) · [GPLv3](LICENSE)
 
-1. Download the repository and open `index.html` in a browser. The initial report uses synthetic sample data.
-2. Select **Open logs** or drag in one JSONL file per session. Common locations are `~/.codex/sessions/` and `~/.claude/projects/`. On Windows, start from your user folder.
-3. Expand a row under **Per log** to compare activity. Rows follow selection order.
-4. Choose **Save receipt** for an aggregate JSON report. File names, source code, command text and conversation text are excluded.
+![Example of the dashboard with synthetic sessions, a usage timeline and a printable token receipt](preview.webp)
 
-Keep raw logs private. They can contain prompts, credentials and source code. Files are read locally in memory, up to 64 MiB each. The page has no external dependencies and its content security policy disables network connections.
+## Start in a browser
 
-## How to read a receipt
+Extract the ZIP and open **index.html** next to engine.js and ui.js. The sample uses synthetic data. Choose **Open logs** to select multiple files at once. Use the session menu to isolate one receipt. Expand a session to compare turns.
 
-- **Codex** uses the highest cumulative input plus output snapshot in each log. Cached input is part of input. Reasoning is already part of output. Use one complete session per file, as overlapping exports, forks and counter resets can distort totals.
-- **Claude Code** uses the last usage record per assistant message ID within a file. Input, cache reads, cache writes and output are separate. Without an ID the fallback is an event UUID or a unique record.
-- **Review signals** flag matching read arguments since the last detected edit or unclassified shell action. They do not compare output or prove wasted work. Errors include explicit Claude tool failures and common Codex exit-code messages.
-- **Coverage** depends on log format. Unknown events are ignored. Missing usage is shown as unavailable. Shell classification recognizes a limited set of commands. Nested commands and shell wrappers may fall under other shell activity.
+- **PNG** produces a shareable receipt with aggregate counts.
+- **JSON** includes totals, numbered turns and usage timestamps.
+- For private projects, use the downloaded copy offline. No server, account or API key is needed. Keep your raw logs and database private.
 
-A receipt measures recorded token volume and activity. It cannot determine subscription charges, remaining quota, or exact token costs for individual commands. Compare recordings with the same scope.
+## Start in a terminal
+
+Use **Node.js 22.13+**. No package installation is required. Run these commands from the extracted project directory in PowerShell, Terminal or a Linux shell.
+
+```sh
+node cli.cjs
+node cli.cjs --html --out receipt.html
+node cli.cjs --all --json --out receipt.json
+```
+
+The first command looks for the latest session from each installed client. The second creates a self-contained interactive report. Open it in your browser. The third includes all discovered sessions, which can use significant memory. Choose a new output name for each run.
+
+To analyze only selected files, pass paths explicitly. Directories are searched recursively for JSONL files.
+
+```sh
+node cli.cjs rollout.jsonl claude.jsonl export.json
+node cli.cjs --all --html --out history.html /path/to/opencode.db
+```
+
+| Client | Browser input | Default CLI discovery |
+| --- | --- | --- |
+| Codex CLI | Rollout JSONL with cumulative token counts | `~/.codex/sessions/` |
+| Claude Code | Project JSONL with assistant usage | `~/.claude/projects/` |
+| OpenCode | JSON export with messages, info and parts | `~/.local/share/opencode/opencode.db` |
+
+On Windows, `~` means your user folder. CLI discovery honors `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `XDG_DATA_HOME` and `OPENCODE_DB`. For WSL, run the CLI inside the environment where the agent saved its logs. For OpenCode use a JSON session export if your SQLite schema differs. The CLI opens SQLite in read-only mode and queries only message and part data. Node may print an experimental SQLite warning.
+
+## Interpreting results
+
+- Codex counts increments in cumulative usage. Cached input is a subset of input. Reasoning is included in output.
+- Claude Code uses the last usage per message ID, with event IDs as a fallback. Input, cache reads, cache writes and output are separate.
+- OpenCode sums input, cache reads, cache writes, visible output and reasoning. Older versions can report different fields.
+- A turn groups usage after a recorded user message. Unassigned usage can precede the first message. When timestamps are missing, the chart uses record order.
+- Repeated reads match a tool and arguments since the last recognized write or other shell call. The parser cannot observe external changes. It detects common shell commands and explicit tool errors. A repeated check may be useful.
+- Compare like workloads. Session volume and tool counts cannot establish productivity, wasted tokens, the cost of one command, billing or remaining subscription limits.
+
+Use one complete log per session. Shared history, duplicated files, counter resets and partial logs can skew totals. Web imports are limited to 64 MiB per file. The CLI reads one file at a time into memory. Usage timestamps in exported JSON and HTML may reveal your schedule.
 
 ## Development
 
-Run `node --test test.mjs` with Node.js 22+ for the parser and simulated UI checks. Use synthetic fixtures when reporting bugs. The app itself only needs a browser.
+Run `node --test test.mjs` for parser, CLI and SQLite tests. Use synthetic data when reporting bugs. The browser and CLI share engine.js. The dashboard is implemented in ui.js and index.html.
+
+Licensed under [GNU GPL version 3 only](LICENSE).
