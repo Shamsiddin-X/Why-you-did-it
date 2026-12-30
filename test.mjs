@@ -132,7 +132,7 @@ function setup(t) {
     execFileSync(
       process.execPath,
       [fileURLToPath(new URL('./cli.cjs', import.meta.url)), ...args],
-      { encoding: 'utf8', env, stdio: 'pipe' },
+      { encoding: 'utf8', env, stdio: 'pipe', maxBuffer: 8 * 1024 * 1024 },
     );
   return { base, env, run };
 }
@@ -182,4 +182,36 @@ test('Write an offline dashboard without overwriting an existing file', (t) => {
   run('--html', '--out', dest, src);
   assert(readFileSync(dest, 'utf8').includes('window.initialRows=['));
   assert.throws(() => run('--html', '--out', dest, src), /EEXIST/);
+});
+
+test('The browser uses the CLI parser verbatim', () => {
+  assert(readFileSync(new URL('./index.html', import.meta.url), 'utf8').includes(
+    readFileSync(new URL('./engine.js', import.meta.url), 'utf8')));
+});
+
+test('OpenCode prices distinguish zero from missing and preserve the ledger', () => {
+  for (const cost of [0, 0.12, undefined]) {
+    const r = analyze({messages: [{info: {role: 'assistant', id: 'a', modelID: 'unknown-model',
+      tokens: {input: 300, cache: {read: 50, write: 20}, output: 30}, cost}, parts: []}]});
+    const bill = engine.ledger([r]);
+    assert.equal(r.total, 400);
+    assert.equal(r.unpriced, cost === undefined ? 400 : 0);
+    assert.equal(r.unsplit, cost ?? 0);
+    assert(Math.abs(bill.reduce((sum, row) => sum + row.tokens, 0) - 400) < 1e-6);
+    assert(Math.abs(bill.reduce((sum, row) => sum + row.cost, 0) - (cost ?? 0)) < 1e-6);
+  }
+});
+
+test('CLI reports omit prompt text, raw commands and paths', t => {
+  const {base, run} = setup(t);
+  const file = join(base, 'local.jsonl');
+  writeFileSync(file, [
+    {type:'event_msg', payload:{type:'user_message', message:'PRIVATE_REQUEST'}},
+    {type:'response_item', payload:{type:'function_call', name:'exec_command', arguments:'{"cmd":"cat PRIVATE_PATH"}'}},
+    usage(55),
+  ].map(row => JSON.stringify(row)).join('\n'));
+  for (const mode of ['--json','--html']) {
+    const result = run(mode, file);
+    assert(!result.includes('PRIVATE_REQUEST') && !result.includes('PRIVATE_PATH'));
+  }
 });

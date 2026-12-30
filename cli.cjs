@@ -113,26 +113,21 @@ function run() {
     );
   const totals = summarize(rows);
   if (args.includes('--html')) {
-    const read = (name) => fs.readFileSync(path.join(__dirname, name), 'utf8');
-    const html = read('index.html')
-      .replace(
-        '<script src="engine.js"></script>',
-        () => '<script>' + read('engine.js') + '</script>',
-      )
-      .replace(
-        '<script src="ui.js"></script>',
-        () =>
-          '<script>window.initialRows=' +
-          JSON.stringify(rows).replaceAll('<', '\\u003c') +
-          ';</script><script>' +
-          read('ui.js') +
-          '</script>',
-      );
+    // Retain the category totals, without embedding tool arguments or prompt text.
+    const reports = rows.map(row => ({
+      ...row,
+      ledger: Object.fromEntries(Object.entries(row.ledger).map(
+        ([key, {tokens, cost, steps}]) => [key, {tokens, cost, steps, items: []}]
+      )),
+    }));
+    const data = JSON.stringify(reports).replaceAll('<', '\u003c');
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8')
+      .replace('<!-- initial-data -->', () => '<script>window.initialRows=' + data + ';</script>');
     emit(html);
     return;
   }
   if (args.includes('--json')) {
-    emit(JSON.stringify({ sample: false, logs: rows, totals }, null, 2));
+    emit(JSON.stringify({ sample: false, logs: rows, totals, bill: require('./engine.js').ledger(rows).map(({items, ...entry}) => entry) }, null, 2));
     return;
   }
   console.log('WHY YOU DID IT   /   ' + rows.length + ' sessions');
