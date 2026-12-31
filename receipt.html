@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; img-src data:">
+<title>Why You Did It · Agent receipts</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff0ea;color:#182a23;font:16px system-ui,sans-serif}main{max-width:1080px;margin:auto;padding:28px 5% 64px}header,section,.line,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}header{border-bottom:1px solid #bdc5b9;padding-bottom:24px}b{font-size:21px;letter-spacing:-.9px}b i{background:#183d32;color:#c6f269;padding:5px 9px;border-radius:6px;margin-right:8px;font: bold 19px monospace}
+small,label,button,.mono,summary,footer{font:13px ui-monospace,monospace}small,footer{color:#516259}label,button{cursor:pointer;padding:12px 16px;border:1px solid #b6bfb4;border-radius:7px;background:transparent;color:inherit}label{background:#143d30;color:white;border-color:#143d30}label:hover,button:hover{box-shadow:0 0 0 3px #b6d692}h1{font-size:clamp(34px,5vw,58px);line-height:1;letter-spacing:-.055em;margin:40px 0 14px}p{color:#52655c;line-height:1.55;margin:8px 0 22px}section{margin:24px 0}.actions{display:flex;gap:10px;flex-wrap:wrap}input[type=file]{position:absolute;opacity:0;width:1px}footer{margin-top:20px}
+.register{display:grid;grid-template-columns:1.3fr 1fr;background:#fffef9;border-radius:14px;overflow:hidden;margin-bottom:24px}
+.tray{text-align:center;padding:36px 7%;background:radial-gradient(ellipse at 35% 15%,#43655b,#142f28);overflow:hidden}
+canvas{width:min(100%,365px);height:auto;filter:drop-shadow(3px 10px 12px #05181088);transform:rotate(-1.4deg)}
+.controls{padding:30px;min-width:0}.controls h2{margin-top:10px;font-size:29px}.controls p,#custom{font-size:14px;line-height:1.5}
+.controls input,select{position:static;width:100%;opacity:1;border:1px solid #cad3ca;border-radius:6px;padding:10px;background:#f6f7f1;color:#183d32;font:14px monospace;min-width:0}
+#names{margin-top:10px;max-height:290px;overflow:auto}#names div{display:flex;align-items:center;gap:8px;margin:6px 0;font:12px monospace}#names span{min-width:100px;text-align:right}
+#custom input{flex:1}#png{background:#183d32;color:white}
+@media(max-width:720px){.register{grid-template-columns:1fr}.controls{padding:19px}.tray{padding:24px 5%}}
+@media print{body,main,.tray{background:white;padding:0;margin:0}main>:not(.register),.controls{display:none}.register{display:block}canvas{filter:none;transform:none;width:76mm;max-height:95vh;object-fit:contain}}
+</style>
+<main>
+<header><b><i>W/</i> Why You Did It</b><small>LOCAL ONLY &nbsp; / &nbsp; CODEX</small></header>
+<h1>Where did the tokens go?</h1>
+<p>Drop Codex CLI JSONL logs here. Files stay on this device.</p>
+<section><div class="actions"><input id="file" type="file" multiple accept=".jsonl,.ndjson"><label for="file">+ Open logs</label><button id="demo">Try sample</button></div><button id="save">↓ JSON</button></section>
+<section aria-live="polite"><span id="badge" class="mono"></span><small id="status"></small></section>
+<div class="register">
+<div class="tray"><canvas id="paper" width="800" height="1000" aria-label="Itemized API estimate"></canvas></div>
+<div class="controls">
+<small>01 / PRICING</small>
+<h2>API equivalent</h2>
+<select id="rate" aria-label="Model pricing"><option value="">Auto · model from log</option><option>gpt-6.3-astra</option><option>gpt-6.2-sol</option><option>gpt-6.1-terra</option><option>gpt-6-luna</option><option value="custom">Custom rates</option></select>
+<div id="custom" hidden>Input / cached / output · USD per 1M
+<div class="actions"><input id="fresh" aria-label="Input" value="8"><input id="cache" aria-label="Cached" value="0.4"><input id="out" aria-label="Output" value="40"></div></div>
+<p>Standard short context. Select a model to simulate its rates for all items. A dash means usage or pricing is missing.</p>
+<small>02 / EDIT ITEM NAMES</small>
+<div id="pages" hidden>Export current page<select id="page" aria-label="Receipt page"></select></div><div id="names"></div>
+<p>Labels are inferred locally. Your edits will appear on the printed ticket and PNG.</p>
+<div class="actions"><button id="png">↓ Save PNG</button><button id="print">Print</button></div>
+</div></div>
+<footer>One file per session. Task boundaries are estimated from cumulative usage. Only the selected page is printed or exported. Review edited labels before sharing.</footer>
+</main>
+<script id="engine">
+const prices={'gpt-6.3-astra':[8,.4,40],'gpt-6.2-sol':[2,.1,10],'gpt-6.1-terra':[1,.05,5],'gpt-6-luna':[.1,.01,.5]};
+function taskName(text){
+  for(const [re,label] of [
+    [/исправ|почини|fix|debug/i,'Bug fix'],[/рефактор|refactor/i,'Refactoring'],
+    [/тест|\btest/i,'Tests'],[/чек|receipt/i,'Receipt design'],
+    [/анимац|animat/i,'Animation'],[/освещ|lighting/i,'Lighting'],
+    [/физик|physics/i,'Physics'],[/интерфейс|дизайн|design|\bui\b/i,'UI design'],
+    [/документ|readme|documentation/i,'Documentation'],[/оптимиз|optimi/i,'Optimization'],
+    [/review|проверь/i,'Code review'],[/добав|implement|build|create|создай/i,'Feature']
+  ])if(re.test(text))return label;
+  return 'Task';
+}
+function items(rows,override=''){
+  return rows.flatMap(row=>row.tasks.length?row.tasks:[{label:row.source,model:'',input:row.input,cached:row.cached,output:row.output,write:row.write,known:!!row.records}])
+  .map(t=>{
+    const rate=override||prices[t.model], tokens=t.input+t.cached+t.output+(t.write||0);
+    const usd=t.known&&rate&&!t.write?(t.input*rate[0]+t.cached*rate[1]+t.output*rate[2])/1e6:null;
+    return {...t,tokens:t.known?tokens:null,usd};
+  });
+}
+function analyze(raw) {
+  let model='',task,prev=[0,0,0],uncertain=false;
+  const r={tasks:[],source:'Unknown',input:0,cached:0,output:0,records:0,invalid:0};
+  let last=0,hasCodex=false;
+  const num=v=>Number.isSafeInteger(v)&&v>=0?v:0;
+  for(const line of raw.split('\n')){
+    if(!line.trim())continue;
+    let e;try{e=JSON.parse(line)}catch{r.invalid++;continue}
+    if(!e||typeof e!=='object'){r.invalid++;continue}
+    const p=e.payload||{},m=e.message||{};
+    if(e.type==='session_meta'||e.type==='response_item'||e.type==='event_msg')hasCodex=true;
+    if(e.type==='turn_context')model=Object.hasOwn(prices,p.model)?p.model:'';
+    if(e.type==='event_msg'&&p.type==='user_message'){
+      task={label:taskName(typeof p.message==='string'?p.message:''),model,input:0,cached:0,output:0,known:false};
+      r.tasks.push(task);
+    }
+    if(e.type==='event_msg'&&p.type==='token_count'&&p.info?.total_token_usage){
+      const t=p.info.total_token_usage;
+      const total=num(t.input_tokens)+num(t.output_tokens);
+      if(total<last)uncertain=true;
+      if(total<=last)continue;
+      const cached=Math.min(num(t.cached_input_tokens),num(t.input_tokens));
+      const now=[num(t.input_tokens)-cached,cached,num(t.output_tokens)];
+      if(now.some((n,i)=>n<prev[i]))uncertain=true;
+      if(!task){
+        task={label:'Prior usage',model,input:0,cached:0,output:0,known:false};
+        r.tasks.push(task);
+      }
+      if(task.known&&task.model!==model)task.model='';
+      if(!task.known)task.model=model;
+      task.known=true;
+      task.input+=now[0]-prev[0];task.cached+=now[1]-prev[1];task.output+=now[2]-prev[2];
+      prev=now;
+      last=total;r.cached=Math.min(num(t.cached_input_tokens),num(t.input_tokens));
+      r.input=num(t.input_tokens)-r.cached;r.output=num(t.output_tokens);r.records++;
+    }
+  }
+  r.source=hasCodex?'Codex':'Unknown';
+  r.total=r.input+r.cached+r.output;
+  if(uncertain)r.tasks=[];
+  if(r.invalid)for(const t of r.tasks)t.model='';
+  return r;
+}
+</script>
+<script>
+const $=id=>document.getElementById(id),fmt=n=>n.toLocaleString('en-US');
+let receipt,version=0;
+const qr=["11111110010011010111001111111","10000010100110010110101000001","10111010111110100100001011101","10111010011100100011001011101","10111010100000110000001011101","10000010110100011101101000001","11111110101010101010101111111","00000000110010111110000000000","11010011001001110001001110110","10100101101101101000101001001","00001110011001000011010011110","01001100000001010010100010110","00010111000011111100011001011","10110101001111000100110000000","11011011001010100100101111111","10001000001011101100111001010","01010011101110001100100100010","00101100101001111000111101001","10001011000010000000010110011","00101001000110000100110110011","10001110101101111001111110100","00000000100010000001100010111","11111110100001100010101010010","10000010011001010010100011111","10111010000111010100111110010","10111010111010010001101111110","10111010000100100001100011101","10000010111111011101110010010","11111110110110110110111111010"];
+const money=n=>n==null?'—':n>0&&n<.0001?'<$0.0001':'$'+n.toFixed(4);
+function refresh(reset=false){
+  const canvas=$('paper'),rate=$('rate').value,custom=['fresh','cache','out'].map(id=>$(id).value.trim());
+  $('custom').hidden=rate!=='custom';
+  const override=rate==='custom'?(custom.every(v=>v&&Number.isFinite(+v)&&+v>=0)?custom.map(Number):null):prices[rate];
+  const list=items(receipt.logs,override);
+  if(rate==='custom'&&!override)list.forEach(t=>t.usd=null);
+  if(reset){
+    $('names').replaceChildren();
+    list.forEach((t,i)=>{
+      const row=document.createElement('div'),field=document.createElement('input');
+      field.value=t.label;field.maxLength=28;field.setAttribute('aria-label','Task '+(i+1));
+      field.oninput=()=>refresh();row.append(field,document.createElement('span'));$('names').append(row);
+    });
+  }
+  list.forEach((t,i)=>{
+    const row=$('names').children[i];
+    t.label=row.firstChild.value.trim()||t.label;
+    row.lastChild.textContent=(t.tokens==null?'—':fmt(t.tokens))+' · '+money(t.usd);
+  });
+  const count=Math.ceil(list.length/18),page=Math.min(Number($('page').value)||1,count);
+  $('pages').hidden=count===1;
+  if(reset){
+    $('page').replaceChildren();
+    for(let n=1;n<=count;n++)$('page').add(new Option('Page '+n+' / '+count,n));
+  }
+  const start=(reset?0:page-1)*18,part=list.slice(start,start+18);
+  canvas.height=820+part.length*84;
+  const c=canvas.getContext('2d'),H=canvas.height;
+  const paper=c.createLinearGradient(0,0,800,55);
+  ['#e4dfd0','#fffdf3','#f3efe4','#fffef6','#eae7dd'].forEach((v,i)=>paper.addColorStop(i/4,v));
+  c.beginPath();
+  for(let x=0;x<=800;x+=10)c.lineTo(x,x%20?11:0);
+  for(let x=800;x>=0;x-=10)c.lineTo(x,H-(x%20?0:11));
+  c.closePath();c.clip();c.fillStyle=paper;c.fillRect(0,0,800,H);
+  function ink(text,x,y,size=26,align='left',bold=false,width=690){
+    c.font=(bold?'bold ':'')+size+'px "DejaVu Sans Mono",monospace';c.textAlign=align;c.fillStyle='#25251f';c.fillText(text,x,y,width);
+  }
+  const center=(s,y,size,bold)=>ink(s,400,y,size,'center',bold);
+  function rule(y){c.fillStyle='#45453e';for(let x=52;x<746;x+=21)c.fillRect(x,y,13,3)}
+  center('WHY YOU DID IT',94,64,true);
+  center('A I   S E R V I C E S   /   0 1',140,23);
+  rule(170);
+  ink(receipt.sample?'SAMPLE DATA':'SESSION REPORT',53,215,26,'left',true);
+  ink('PAGE '+(start/18+1)+'/'+count,747,215,24,'right');
+  const models=[...new Set(list.map(t=>t.model||'unknown'))];
+  center(rate?'SIMULATION / '+rate.toUpperCase():'AUTO / '+(models.length===1?models[0].toUpperCase():'MULTIPLE MODELS'),256,25);
+  rule(280);
+  ink('ITEM',53,324);ink('TOKENS',530,324,26,'right');ink('API USD',747,324,26,'right');
+  let y=379;
+  part.forEach((t,i)=>{
+    ink(String(start+i+1).padStart(2,'0')+' '+t.label,53,y,31,'left',true,310);
+    ink(t.tokens==null?'—':fmt(t.tokens),530,y,29,'right',false,155);
+    ink(money(t.usd),747,y,29,'right',true,202);
+    ink(t.known?'IN '+fmt(t.input)+'   CACHE '+fmt(t.cached)+'   OUT '+fmt(t.output)+(t.write?'   WRITE '+fmt(t.write):''):'USAGE UNAVAILABLE',53,y+33,21);
+    y+=84;
+  });
+  rule(y-22);
+  ink('ALL ITEMS',53,y+36,30,'left',true);
+  ink(list.every(t=>t.known)?fmt(receipt.total):'—',530,y+36,30,'right',true,220);
+  ink(money(list.every(t=>t.usd!=null)?list.reduce((s,t)=>s+t.usd,0):null),747,y+36,32,'right',true,207);
+  center('API ESTIMATE ONLY / NO PAYMENT DUE',y+86,24);
+  rule(y+112);
+  center('THANK YOU FOR YOUR PATIENCE',y+167,33,true);
+  center('NO REFUNDS. NO REGRETS.',y+205,25);
+  c.fillStyle='#21231e';
+  qr.forEach((row,j)=>[...row].forEach((bit,i)=>{if(bit==='1')c.fillRect(72+i*5,y+245+j*5,5,5)}));
+  for(let i=0;i<150;i++)if(Math.sin(31*i*i)>0)c.fillRect(277+i*3,y+254,3,80);
+  ink('github / Shamsiddin-X / Why-you-did-it',275,y+375,21,'left',false,455);
+  const img=c.getImageData(0,0,800,H),d=img.data;
+  let seed=777;
+  for(let j=0;j<d.length;j+=4){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    const noise=(seed>>>24)/12-11;
+    for(let k=0;k<3;k++)d[j+k]+=noise;
+  }
+  c.putImageData(img,0,0);
+  if(reset&&!matchMedia('(prefers-reduced-motion: reduce)').matches)canvas.animate([{clipPath:'inset(0 0 100% 0)'},{clipPath:'inset(0)'}],{duration:780,easing:'steps(36)'});
+}
+$('rate').onchange=$('custom').oninput=$('page').onchange=()=>refresh();
+$('print').onclick=()=>window.print();
+$('png').onclick=()=>{
+  const a=document.createElement('a');a.download='receipt-'+$('page').value+'.png';a.href=$('paper').toDataURL();a.click()
+};
+
+function show(rows,sample=false){
+  const sum=k=>rows.reduce((a,b)=>a+b[k],0),total=sum('total');
+  receipt={sample,logs:rows,total};
+  if($('paper').getContext)refresh(true);
+  $('badge').textContent=sample?'SAMPLE DATA':'LOCAL REPORT';
+  $('status').textContent=rows.length+' logs · '+sum('invalid')+' malformed lines · '+rows.filter(x=>!x.records).length+' logs without usage';
+}
+function demo(){
+  version++;
+  const codex=(type,payload)=>JSON.stringify({type,payload});
+  const usage=(input_tokens,cached_input_tokens,output_tokens)=>codex('event_msg',{type:'token_count',info:{total_token_usage:{input_tokens,cached_input_tokens,output_tokens}}});
+  const task=message=>codex('event_msg',{type:'user_message',message});
+  const c=[codex('turn_context',{model:'gpt-6.3-astra'}),task('Physics'),usage(9500,4100,1200),task('Fix bug'),usage(18620,9280,2410),task('Lighting'),usage(34800,16900,4180)];
+  show([analyze(c.join('\n'))],true)
+}
+async function openLogs(files){
+  if(!files.length)return;
+  if(!files.length)return;
+  const id=++version,rows=[];
+  $('save').disabled=true;$('status').textContent='Reading local files…';
+  try{
+    for(const f of files){
+      if(f.size>64*1024*1024)throw Error('File exceeds 64 MiB.');
+      rows.push(analyze(await f.text()));
+      if(id!==version)return;
+    }
+    if(rows.some(r=>r.source!=='Codex'))throw Error('Use Codex session logs.');
+    show(rows)
+  }catch(e){if(id===version)$('status').textContent='Previous report retained. '+e.message}
+  finally{if(id===version)$('save').disabled=false}
+}
+$('file').onchange=e=>{openLogs([...e.target.files]);e.target.value=''};
+$('demo').onclick=()=>{demo();$('save').disabled=false};
+document.ondragover=e=>{e.preventDefault();document.body.classList.add('drag')};
+document.ondragleave=()=>document.body.classList.remove('drag');
+document.ondrop=e=>{e.preventDefault();document.body.classList.remove('drag');openLogs([...e.dataTransfer.files])};
+$('save').onclick=()=>{
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(receipt,null,2)],{type:'application/json'}));
+ a.download='agent-receipt.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+};
+const snapshot=null;
+snapshot?show([snapshot]):demo()
+</script>
+</html>
+
